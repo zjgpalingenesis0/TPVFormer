@@ -13,7 +13,12 @@ import tensorboard
 from mmcv import Config
 
 
-@hydra.main(config_name="../config/kitti_ssc.yaml")
+# @hydra.main(config_name="../config/kitti_ssc.yaml")
+@hydra.main(
+    version_base=None,               # 1.2/1.3 推荐写法，消除“Will assume defaults for 1.1”
+    config_path="../config",       # 配置目录（相对当前 .py 文件路径）
+    config_name="kitti_ssc.yaml"      # 配置文件名
+)
 def main(config: DictConfig):
     torch.set_grad_enabled(False)
 

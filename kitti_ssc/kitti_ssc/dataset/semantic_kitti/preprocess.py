@@ -40,7 +40,12 @@ def majority_pooling(grid, k_size=2):
     return result
 
 
-@hydra.main(config_name="../../config/kitti_ssc.yaml")
+# @hydra.main(config_name="../../config/kitti_ssc.yaml")
+@hydra.main(
+    version_base=None,               # 1.2/1.3 推荐写法，消除“Will assume defaults for 1.1”
+    config_path="../../config",       # 配置目录（相对当前 .py 文件路径）
+    config_name="kitti_ssc.yaml"      # 配置文件名
+)
 def main(config: DictConfig):
     scene_size = (256, 256, 32)
     sequences = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
@@ -67,7 +72,7 @@ def main(config: DictConfig):
         out_dir = os.path.join(config.kitti_preprocess_root, "labels", sequence)
         os.makedirs(out_dir, exist_ok=True)
 
-        downscaling = {"1_1": 1, "1_8": 8}
+        downscaling = {"1_1": 1, "1_8": 8, "1_2": 2, "1_4": 4}
 
         for i in tqdm(range(len(label_paths))):
 
@@ -88,7 +93,7 @@ def main(config: DictConfig):
                 label_filename = os.path.join(out_dir, filename)
                 # If files have not been created...
                 if not os.path.exists(label_filename):
-                    if scale == "1_8":
+                    if scale == "1_8" or scale == "1_2" or scale == "1_4":
                         LABEL_ds = _downsample_label(
                             LABEL, (256, 256, 32), downscaling[scale]
                         )

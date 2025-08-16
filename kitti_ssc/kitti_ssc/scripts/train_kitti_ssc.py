@@ -14,6 +14,7 @@ from pytorch_lightning import Trainer
 from pytorch_lightning.loggers import TensorBoardLogger
 from pytorch_lightning.callbacks import ModelCheckpoint, LearningRateMonitor
 # from pytorch_lightning.strategies import DDPSpawnStrategy
+from pytorch_lightning import seed_everything
 import os
 import hydra
 from omegaconf import DictConfig
@@ -27,8 +28,15 @@ logger.setLevel("WARNING")
 hydra.output_subdir = None
 
 
-@hydra.main(config_name="../config/kitti_ssc.yaml")
+# @hydra.main(config_name="../config/kitti_ssc.yaml")
+@hydra.main(
+    version_base=None,               # 1.2/1.3 推荐写法，消除“Will assume defaults for 1.1”
+    config_path="../config",       # 配置目录（相对当前 .py 文件路径）
+    config_name="kitti_ssc.yaml"      # 配置文件名
+)
 def main(config: DictConfig):
+    seed_everything(42, workers=True)  # 固定随机数
+
     exp_name = config.exp_prefix
     exp_name += "_{}_{}".format(config.dataset, config.run)
     exp_name += "_FrusSize_{}".format(config.frustum_size)
@@ -56,7 +64,9 @@ def main(config: DictConfig):
         class_names = kitti_class_names
         max_epochs = 30
         logdir = config.kitti_logdir
-        full_scene_size = (256, 256, 32)
+        full_scene_size = (64, 64, 8)
+        # full_scene_size = (256, 256, 32)
+        # full_scene_size = (128, 128, 16)
         project_scale = model_cfg.project_scale
         feature = model_cfg.feature
         n_classes = 20

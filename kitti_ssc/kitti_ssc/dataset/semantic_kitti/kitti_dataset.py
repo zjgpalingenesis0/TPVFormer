@@ -43,7 +43,8 @@ class KittiDataset(Dataset):
         self.vox_origin = np.array([0, -25.6, -2])
         self.fliplr = fliplr
 
-        self.voxel_size = 0.2  # 0.2m
+        self.voxel_size = 0.8  # 0.2m
+        # self.voxel_size = 0.4  # 0.2m
         self.img_W = 1220
         self.img_H = 370
 
@@ -138,9 +139,19 @@ class KittiDataset(Dataset):
             data["fov_mask_{}".format(scale_3d)] = fov_mask
 
         if self.split != 'test':
-            target_1_path = os.path.join(self.label_root, sequence, frame_id + "_1_1.npy")
-            target = np.load(target_1_path)
+
+            # if self.scene_size == (256, 256, 32):
+            # target_1_path = os.path.join(self.label_root, sequence, frame_id + "_1_1.npy")
+            # target = np.load(target_1_path)
+            # data["target"] = target
+            # elif self.scene_size == (128, 128, 16):
+            # target_2_path = os.path.join(self.label_root, sequence, frame_id + "_1_2.npy")
+            # target = np.load(target_2_path)
+            # data["target"] = target
+            target_4_path = os.path.join(self.label_root, sequence, frame_id + "_1_4.npy")
+            target = np.load(target_4_path)
             data["target"] = target
+
             target_8_path = os.path.join(self.label_root, sequence, frame_id + "_1_8.npy")
             target_1_8 = np.load(target_8_path)
             CP_mega_matrix = compute_CP_mega_matrix(target_1_8)
