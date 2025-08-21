@@ -8,6 +8,8 @@ from tkinter.messagebox import NO
 import torch, torch.nn as nn, torch.nn.functional as F
 from mmcv.runner import force_fp32, auto_fp16, BaseModule
 from mmdet.models import DETECTORS, HEADS, builder
+
+from config.tpv_lidarseg_dim64 import tpv_h_
 from .grid_mask import GridMask
 import time
 import copy
@@ -41,7 +43,7 @@ class TPVFuser(BaseModule):
         self.classifier = nn.Linear(out_dims, nbr_classes)
         self.classes = nbr_classes
     
-    def forward(self, bev_list, points=None):
+    def forward(self, bev_list, points=None, mode='low'):
         """
         bev_list[0]: bs, h*w, c
         bev_list[1]: bs, z*h, c
@@ -56,29 +58,48 @@ class TPVFuser(BaseModule):
         bev_zh = bev_zh.permute(0, 2, 1).reshape(bs, c, self.bev_z, self.bev_h)
         bev_zw = bev_zw.permute(0, 2, 1).reshape(bs, c, self.bev_w, self.bev_z)
 
+        if mode == 'high':
+            self.scale_h = 2
+            self.scale_w = 2
+            self.scale_z = 2
+        elif mode == 'low':
+            self.scale_h = 4
+            self.scale_w = 4
+            self.scale_z = 4
+
+        # if mode == 'high':
+        #     self.scale_h = 1
+        #     self.scale_w = 1
+        #     self.scale_z = 1
+        # elif mode == 'low':
+        #     self.scale_h = 2
+        #     self.scale_w = 2
+        #     self.scale_z = 2
+
         # NVIDIA STYLE
         if self.scale_h != 1 or self.scale_w != 1:
             bev_hw = F.interpolate(
-                bev_hw, 
+                bev_hw,
                 size=(self.bev_h*self.scale_h, self.bev_w*self.scale_w),
-                # scale_factor=self.scale_h, 
+                # scale_factor=self.scale_h,
                 mode='bilinear'
             )
         if self.scale_z != 1 or self.scale_h != 1:
             bev_zh = F.interpolate(
-                bev_zh, 
+                bev_zh,
                 size=(self.bev_z*self.scale_z, self.bev_h*self.scale_h),
-                # scale_factor=self.scale_w, 
+                # scale_factor=self.scale_w,
                 mode='bilinear'
             )
         if self.scale_w != 1 or self.scale_z != 1:
             bev_zw = F.interpolate(
-                bev_zw, 
+                bev_zw,
                 size=(self.bev_w*self.scale_w, self.bev_z*self.scale_z),
-                # scale_factor=self.scale_z, 
+                # scale_factor=self.scale_z,
                 mode='bilinear'
             )
-        
+
+
         if points is not None:
             # points: bs, n, 3
             _, n, _ = points.shape
@@ -120,7 +141,7 @@ class TPVFuser(BaseModule):
             bev_hw = bev_hw.unsqueeze(-1).expand(-1, -1, -1, -1, self.scale_z*self.bev_z)
             bev_zh = bev_zh.unsqueeze(-1).permute(0, 1, 3, 4, 2).expand(-1, -1, -1, self.scale_w*self.bev_w, -1)
             bev_zw = bev_zw.unsqueeze(-1).permute(0, 1, 4, 2, 3).expand(-1, -1, self.scale_h*self.bev_h, -1, -1)
-        
+
             fused = bev_hw + bev_zh + bev_zw
             fused = fused.permute(0, 2, 3, 4, 1)
             if self.use_checkpoint:
@@ -133,6 +154,144 @@ class TPVFuser(BaseModule):
             # logits = self.classifier(fused)
             logits = logits.permute(0, 4, 1, 2, 3)
         
+            return logits
+
+    def forward_h(self, bev_list_h, bev_list, points=None):
+        """
+        bev_list[0]: bs, h*w, c
+        bev_list[1]: bs, z*h, c
+        bev_list[2]: bs, w*z, c
+        """
+        bev_hw, bev_zh, bev_zw = bev_list[0], bev_list[1], bev_list[2]
+        bev_hw = bev_hw + bev_hw.mean(dim=1, keepdim=True) * 0.0
+        bev_zh = bev_zh + bev_zh.mean(dim=1, keepdim=True) * 0.0
+        bev_zw = bev_zw + bev_zw.mean(dim=1, keepdim=True) * 0.0
+        bs, _, c = bev_hw.shape
+        bev_hw = bev_hw.permute(0, 2, 1).reshape(bs, c, self.bev_h, self.bev_w)
+        bev_zh = bev_zh.permute(0, 2, 1).reshape(bs, c, self.bev_z, self.bev_h)
+        bev_zw = bev_zw.permute(0, 2, 1).reshape(bs, c, self.bev_w, self.bev_z)
+
+        bev_hw_h, bev_zh_h, bev_zw_h = bev_list_h[0], bev_list_h[1], bev_list_h[2]
+        bev_hw_h = bev_hw_h + bev_hw_h.mean(dim=1, keepdim=True) * 0.0
+        bev_zh_h = bev_zh_h + bev_zh_h.mean(dim=1, keepdim=True) * 0.0
+        bev_zw_h = bev_zw_h + bev_zw_h.mean(dim=1, keepdim=True) * 0.0
+        bs, _, c = bev_hw_h.shape
+        bev_hw_h = bev_hw_h.permute(0, 2, 1).reshape(bs, c, self.bev_h, self.bev_w)
+        bev_zh_h = bev_zh_h.permute(0, 2, 1).reshape(bs, c, self.bev_z, self.bev_h)
+        bev_zw_h = bev_zw_h.permute(0, 2, 1).reshape(bs, c, self.bev_w, self.bev_z)
+
+
+        scale_h = 2
+        scale_w = 2
+        scale_z = 2
+
+        if scale_h != 1 or scale_w != 1:
+            bev_hw_h = F.interpolate(
+                bev_hw_h,
+                size=(self.bev_h * scale_h, self.bev_w * scale_w),
+                # scale_factor=self.scale_h,
+                mode='bilinear'
+            )
+        if scale_z != 1 or scale_h != 1:
+            bev_zh_h = F.interpolate(
+                bev_zh_h,
+                size=(self.bev_z * scale_z, self.bev_h * scale_h),
+                # scale_factor=self.scale_w,
+                mode='bilinear'
+            )
+        if scale_w != 1 or scale_z != 1:
+            bev_zw_h = F.interpolate(
+                bev_zw_h,
+                size=(self.bev_w * scale_w, self.bev_z * scale_z),
+                # scale_factor=self.scale_z,
+                mode='bilinear'
+            )
+
+
+        # NVIDIA STYLE
+        if self.scale_h != 1 or self.scale_w != 1:
+            bev_hw = F.interpolate(
+                bev_hw,
+                size=(self.bev_h * self.scale_h, self.bev_w * self.scale_w),
+                # scale_factor=self.scale_h,
+                mode='bilinear'
+            )
+        if self.scale_z != 1 or self.scale_h != 1:
+            bev_zh = F.interpolate(
+                bev_zh,
+                size=(self.bev_z * self.scale_z, self.bev_h * self.scale_h),
+                # scale_factor=self.scale_w,
+                mode='bilinear'
+            )
+        if self.scale_w != 1 or self.scale_z != 1:
+            bev_zw = F.interpolate(
+                bev_zw,
+                size=(self.bev_w * self.scale_w, self.bev_z * self.scale_z),
+                # scale_factor=self.scale_z,
+                mode='bilinear'
+            )
+
+        if points is not None:
+            # points: bs, n, 3
+            _, n, _ = points.shape
+            points = points.reshape(bs, 1, n, 3)
+            points[..., 0] = points[..., 0] / (self.bev_w * self.scale_w) * 2 - 1
+            points[..., 1] = points[..., 1] / (self.bev_h * self.scale_h) * 2 - 1
+            points[..., 2] = points[..., 2] / (self.bev_z * self.scale_z) * 2 - 1
+            sample_loc = points[:, :, :, [0, 1]]
+            bev_hw_pts = F.grid_sample(bev_hw, sample_loc).squeeze(2)  # bs, c, n
+            sample_loc = points[:, :, :, [1, 2]]
+            bev_zh_pts = F.grid_sample(bev_zh, sample_loc).squeeze(2)
+            sample_loc = points[:, :, :, [2, 0]]
+            bev_zw_pts = F.grid_sample(bev_zw, sample_loc).squeeze(2)
+
+            bev_hw_vox = bev_hw.unsqueeze(-1).permute(0, 1, 3, 2, 4).expand(-1, -1, -1, -1, self.scale_z * self.bev_z)
+            bev_zh_vox = bev_zh.unsqueeze(-1).permute(0, 1, 4, 3, 2).expand(-1, -1, self.scale_w * self.bev_w, -1, -1)
+            bev_zw_vox = bev_zw.unsqueeze(-1).permute(0, 1, 2, 4, 3).expand(-1, -1, -1, self.scale_h * self.bev_h, -1)
+
+            fused_vox = (bev_hw_vox + bev_zh_vox + bev_zw_vox).flatten(2)
+            fused_pts = bev_hw_pts + bev_zh_pts + bev_zw_pts
+            fused = torch.cat([fused_vox, fused_pts], dim=-1)  # bs, c, whz+n
+
+            fused = fused.permute(0, 2, 1)
+            if self.use_checkpoint:
+                fused = torch.utils.checkpoint.checkpoint(self.decoder, fused)
+                logits = torch.utils.checkpoint.checkpoint(self.classifier, fused)
+            else:
+                fused = self.decoder(fused)
+                logits = self.classifier(fused)
+            logits = logits.permute(0, 2, 1)
+            logits_vox = logits[:, :, :(-n)].reshape(bs, self.classes, self.scale_w * self.bev_w,
+                                                     self.scale_h * self.bev_h, self.scale_z * self.bev_z)
+            logits_pts = logits[:, :, (-n):].reshape(bs, self.classes, n, 1, 1)
+            return logits_vox, logits_pts
+
+        else:
+            # bev_hw = bev_hw.unsqueeze(-1).permute(0, 1, 3, 2, 4).expand(-1, -1, -1, -1, self.scale_z*self.bev_z)
+            # bev_zh = bev_zh.unsqueeze(-1).permute(0, 1, 4, 3, 2).expand(-1, -1, self.scale_w*self.bev_w, -1, -1)
+            # bev_zw = bev_zw.unsqueeze(-1).permute(0, 1, 2, 4, 3).expand(-1, -1, -1, self.scale_h*self.bev_h, -1)
+            bev_hw = bev_hw.unsqueeze(-1).expand(-1, -1, -1, -1, self.scale_z * self.bev_z)
+            bev_zh = bev_zh.unsqueeze(-1).permute(0, 1, 3, 4, 2).expand(-1, -1, -1, self.scale_w * self.bev_w, -1)
+            bev_zw = bev_zw.unsqueeze(-1).permute(0, 1, 4, 2, 3).expand(-1, -1, self.scale_h * self.bev_h, -1, -1)
+
+            bev_hw_h = bev_hw_h.unsqueeze(-1).expand(-1, -1, -1, -1, scale_z * self.bev_z)
+            bev_zh_h = bev_zh_h.unsqueeze(-1).permute(0, 1, 3, 4, 2).expand(-1, -1, -1, scale_w * self.bev_w, -1)
+            bev_zw_h = bev_zw_h.unsqueeze(-1).permute(0, 1, 4, 2, 3).expand(-1, -1, scale_h * self.bev_h, -1, -1)
+            fused_h = bev_hw_h + bev_zh_h + bev_zw_h
+            fused_l = bev_hw + bev_zh + bev_zw
+            fused = fused_l[:, :, 32:96, 32:96, 4:12] * 0.25 + fused_h * 0.75
+
+            fused = fused.permute(0, 2, 3, 4, 1)
+            if self.use_checkpoint:
+                fused = torch.utils.checkpoint.checkpoint(self.decoder, fused)
+                logits = torch.utils.checkpoint.checkpoint(self.classifier, fused)
+            else:
+                fused = self.decoder(fused)
+                logits = self.classifier(fused)
+            # fused = self.decoder(fused)
+            # logits = self.classifier(fused)
+            logits = logits.permute(0, 4, 1, 2, 3)
+
             return logits
 
 
@@ -171,6 +330,13 @@ class TPVFormer(BaseModule):
             pts_test_cfg = test_cfg.pts if test_cfg else None
             pts_bbox_head.update(test_cfg=pts_test_cfg)
             self.pts_bbox_head = builder.build_head(pts_bbox_head)
+
+            pts_bbox_head_high = copy.deepcopy(pts_bbox_head)
+            pts_bbox_head_high.pc_range = [12.8, -12.8, -0.4, 38.4, 12.8, 2.8]
+            # pts_bbox_head_high.bev_h = tpv_h_
+            # pts_bbox_head_high.bev_w = tpv_w_
+            # pts_bbox_head_high.bev_z = tpv_z_
+            self.pts_bbox_head_h = builder.build_head(pts_bbox_head_high)
 
         if img_backbone is not None:
             self.img_backbone = builder.build_backbone(img_backbone)
@@ -258,9 +424,9 @@ class TPVFormer(BaseModule):
         Returns:
             dict: Losses of each branch.
         """
-
+        outs_h = self.pts_bbox_head_h(pts_feats, img_metas, prev_bev)
         outs = self.pts_bbox_head(pts_feats, img_metas, prev_bev)
-        return outs
+        return outs_h, outs
 
     def forward_dummy(self, img):
         dummy_metas = None
@@ -340,11 +506,14 @@ class TPVFormer(BaseModule):
             img_feats = self.extract_feat(img=img, img_metas=img_metas)
         else:
             img_feats = img
-        outs = self.forward_pts_train(img_feats, gt_bboxes_3d,
+        outs_h, outs = self.forward_pts_train(img_feats, gt_bboxes_3d,
                                       gt_labels_3d, img_metas,
                                       gt_bboxes_ignore)
+        # outs_h = self.fusion_head.forward_h(outs_h, outs, points)
+        outs_h = self.fusion_head(outs_h, points, mode='high')
         outs = self.fusion_head(outs, points)
-        return outs
+
+        return outs_h, outs
 
     def forward_test(self, img_metas, img=None, **kwargs):
         for var, name in [(img_metas, 'img_metas')]:

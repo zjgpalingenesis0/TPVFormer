@@ -162,16 +162,22 @@ class TPV(pl.LightningModule):
             "img_metas": batch["img_metas"]
         }
 
-        out = self.net_3d_decoder(**input_dict)
+        out_h, out = self.net_3d_decoder(**input_dict)
 
-        return {'ssc_logit': out}
+        return {'ssc_logit_h': out_h, 'ssc_logit': out}
 
     def step(self, batch, step_type, metric):
         bs = len(batch["img"])
         loss = 0
+        loss_h = 0
+        loss_l = 0
         out_dict = self(batch)
         ssc_pred = out_dict["ssc_logit"]
+        ssc_pred_h = out_dict["ssc_logit_h"]
         target = batch["target"]
+
+        # target_h = target[:, 32:96, 32:96, 4:12]
+        target_h = target[:, 64:192, 64:192, 8:24]
 
         if self.context_prior:
             P_logits = out_dict["P_logits"]
@@ -192,30 +198,54 @@ class TPV(pl.LightningModule):
         class_weight = self.class_weights.type_as(batch["img"])
         if self.CE_ssc_loss:
             loss_ssc = CE_ssc_loss(ssc_pred, target, class_weight)
-            loss += loss_ssc
+            loss_ssc_h = CE_ssc_loss(ssc_pred_h, target_h, class_weight)
+            loss_h += loss_ssc_h
+            loss_l += loss_ssc
             self.log(
                 step_type + "/loss_ssc",
                 loss_ssc.detach(),
                 on_epoch=True,
                 sync_dist=True,
             )
+            self.log(
+                step_type + "/loss_ssc_h",
+                loss_ssc_h.detach(),
+                on_epoch=True,
+                sync_dist=True,
+            )
 
         if self.sem_scal_loss:
             loss_sem_scal = sem_scal_loss(ssc_pred, target)
-            loss += loss_sem_scal
+            loss_l += loss_sem_scal
+            loss_sem_scal_h = sem_scal_loss(ssc_pred_h, target_h)
+            loss_h += loss_sem_scal_h
             self.log(
                 step_type + "/loss_sem_scal",
                 loss_sem_scal.detach(),
                 on_epoch=True,
                 sync_dist=True,
             )
+            self.log(
+                step_type + "/loss_sem_scal_h",
+                loss_sem_scal_h.detach(),
+                on_epoch=True,
+                sync_dist=True,
+            )
 
         if self.geo_scal_loss:
             loss_geo_scal = geo_scal_loss(ssc_pred, target)
-            loss += loss_geo_scal
+            loss_l += loss_geo_scal
+            loss_geo_scal_h = geo_scal_loss(ssc_pred_h, target_h)
+            loss_h += loss_geo_scal_h
             self.log(
                 step_type + "/loss_geo_scal",
                 loss_geo_scal.detach(),
+                on_epoch=True,
+                sync_dist=True,
+            )
+            self.log(
+                step_type + "/loss_geo_scal_h",
+                loss_geo_scal_h.detach(),
                 on_epoch=True,
                 sync_dist=True,
             )
@@ -258,9 +288,18 @@ class TPV(pl.LightningModule):
 
         y_true = target.cpu().numpy()
         y_pred = ssc_pred.detach().cpu().numpy()
+        y_pred_h = ssc_pred_h.detach().cpu().numpy()
+        # y_pred[:, :, 32:96, 32:96, 4:12] = y_pred_h
+        y_pred[:, :, 64:192, 64:192, 8:24] = y_pred_h
+
         y_pred = np.argmax(y_pred, axis=1)
         metric.add_batch(y_pred, y_true)
 
+
+
+        self.log(step_type + "/loss_l", loss_l.detach(), on_epoch=True, sync_dist=True)
+        self.log(step_type + "/loss_h", loss_h.detach(), on_epoch=True, sync_dist=True)
+        loss += loss_l + loss_h
         self.log(step_type + "/loss", loss.detach(), on_epoch=True, sync_dist=True)
 
         # if step_type == 'train':

@@ -64,8 +64,8 @@ def main(config: DictConfig):
         class_names = kitti_class_names
         max_epochs = 30
         logdir = config.kitti_logdir
-        full_scene_size = (64, 64, 8)
-        # full_scene_size = (256, 256, 32)
+        # full_scene_size = (64, 64, 8)
+        full_scene_size = (256, 256, 32)
         # full_scene_size = (128, 128, 16)
         project_scale = model_cfg.project_scale
         feature = model_cfg.feature

@@ -11,18 +11,26 @@ _ffn_dim_ = _dim_ * 2
 _num_levels_ = 4
 _num_cams_ = 1
 
-# bev_h_ = 128
-# bev_w_ = 128
-# bev_z_ = 16
+# bev_h_ = 64
+# bev_w_ = 64
+# bev_z_ = 8
 # scale_h = 2
 # scale_w = 2
 # scale_z = 2
 bev_h_ = 64
 bev_w_ = 64
 bev_z_ = 8
-scale_h = 1
-scale_w = 1
-scale_z = 1
+scale_h = 4
+scale_w = 4
+scale_z = 4
+
+# tpv_h_ = 64
+# tpv_w_ = 64
+# tpv_z_ = 8
+# scale_tpv_h = 1
+# scale_tpv_w = 1
+# scale_tpv_z = 1
+# point_cloud_range_h = [12.8, -12.8, -0.4, 38.4, 12.8, 2.8]
 
 bev_encoder_layers = 5
 num_points_in_pillar = [4, 32, 32]
